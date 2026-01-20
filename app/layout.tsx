@@ -6,8 +6,11 @@ import { AuthProvider } from '@/context/AuthContext'
 const inter = Inter({ subsets: ['latin'] })
 
 export const metadata: Metadata = {
-  title: 'DataGrid',
+  title: 'Jyot Portal',
   description: 'Master Data Management',
+  icons: {
+    icon: '/jyot-logo.jpg',
+  },
 }
 
 export default function RootLayout({

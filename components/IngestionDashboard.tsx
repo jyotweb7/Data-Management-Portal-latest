@@ -1,72 +1,38 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { 
-  X, Pause, CheckCircle2, RotateCw, 
-  Database
-} from 'lucide-react';
-import { supabase } from '@/utils/supabase/client';
+import { CheckCircle2, RotateCw, Database } from 'lucide-react';
+import { X } from 'lucide-react';
+
+interface IngestionDashboardProps {
+  sessionId: string;
+  fileName: string;
+  totalRows: number;
+  processedRows: number;
+  logs: string[];
+  status: 'uploading' | 'processing' | 'completed' | 'error';
+  speed: number; // rows per second
+  onCancel: () => void;
+  onPause: () => void;
+  onResume: () => void;
+  isPaused: boolean;
+}
 
 export default function IngestionDashboard({ 
   sessionId, 
   fileName, 
-  totalRows, 
-  onCancel 
-}: { 
-  sessionId: string, 
-  fileName: string, 
-  totalRows: number, 
-  onCancel: () => void 
-}) {
-  const [progress, setProgress] = useState(0);
-  const [processedRows, setProcessedRows] = useState(0);
-  const [status, setStatus] = useState('processing'); 
-  const [logs, setLogs] = useState<string[]>([]);
-  const [speed, setSpeed] = useState(0);
-
-  useEffect(() => {
-    if (status !== 'processing') return;
-
-    const interval = setInterval(async () => {
-      // 1. Fetch real progress
-      const { data } = await supabase
-        .from('upload_sessions')
-        .select('processed_rows, status')
-        .eq('id', sessionId)
-        .single();
-      
-      if (data) {
-        const currentProcessed = data.processed_rows || 0;
-        setProcessedRows(currentProcessed);
-        setProgress(Math.min((currentProcessed / totalRows) * 100, 100));
-        
-        // 2. Simulate Speed & Logs for UI Demo
-        setSpeed(Math.floor(Math.random() * 500) + 4000); 
-        
-        const batchNum = Math.floor(currentProcessed / 100);
-        
-        if (Math.random() > 0.8) {
-           setLogs(prev => [
-             `[WARN] Batch #${batchNum}: Row ${currentProcessed + 2} missing 'email' field. Skipped.`,
-             ...prev.slice(0, 7)
-           ]);
-        } else {
-           setLogs(prev => [
-             `[INFO] Batch #${batchNum} processed successfully (100 records).`,
-             ...prev.slice(0, 7)
-           ]);
-        }
-        
-        if (currentProcessed >= totalRows) {
-          setStatus('completed');
-          setLogs(prev => [`[SUCCESS] Ingestion for ${fileName} finished.`, ...prev]);
-        }
-      }
-    }, 1500);
-
-    return () => clearInterval(interval);
-  }, [sessionId, totalRows, fileName, status]);
-
+  totalRows,
+  processedRows,
+  logs,
+  status,
+  speed,
+  onCancel,
+  onPause,
+  onResume,
+  isPaused
+}: IngestionDashboardProps) {
+  
+  const progress = Math.min((processedRows / totalRows) * 100, 100);
+  
   return (
     <div className="bg-gray-50 min-h-screen p-8 font-sans">
        
@@ -75,23 +41,46 @@ export default function IngestionDashboard({
          <div>
            <h1 className="text-2xl font-bold text-gray-900">Ingestion in Progress</h1>
            <p className="text-sm text-gray-500 mt-1">
-             {fileName} • Started 1 min ago • Job ID: #{sessionId.slice(0, 8)}
+             {fileName} • Job ID: #{sessionId.slice(0, 8)}
            </p>
          </div>
          <div className="flex space-x-3">
-           <button 
-             onClick={onCancel}
-             className="flex items-center px-4 py-2 bg-white border border-red-200 text-red-600 rounded-lg hover:bg-red-50 text-sm font-medium"
-           >
-             <X className="w-4 h-4 mr-2" />
-             Cancel Ingestion
-           </button>
-           <button 
-             className="flex items-center px-4 py-2 bg-white border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 text-sm font-medium"
-           >
-             <Pause className="w-4 h-4 mr-2" />
-             Pause
-           </button>
+           {status !== 'completed' && (
+             <button 
+               onClick={onCancel}
+               className="flex items-center px-4 py-2 bg-white border border-red-200 text-red-600 rounded-lg hover:bg-red-50 text-sm font-medium"
+             >
+               <X className="w-4 h-4 mr-2" />
+               Cancel Ingestion
+             </button>
+           )}
+           {status === 'processing' && (
+              <button 
+                onClick={isPaused ? onResume : onPause}
+                className="flex items-center px-4 py-2 bg-white border border-gray-200 text-gray-700 rounded-lg hover:bg-gray-50 text-sm font-medium"
+              >
+                {isPaused ? (
+                  <>
+                    <RotateCw className="w-4 h-4 mr-2" />
+                    Resume
+                  </>
+                ) : (
+                  <>
+                    <svg className="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 9v6m4-6v6m7-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    Pause
+                  </>
+                )}
+              </button>
+           )}
+           {status === 'completed' && (
+             <button 
+                onClick={onCancel} // Or navigate away
+                className="flex items-center px-4 py-2 bg-orange-500 text-white rounded-lg hover:bg-orange-600 text-sm font-medium"
+             >
+               <CheckCircle2 className="w-4 h-4 mr-2" />
+               Done
+             </button>
+           )}
          </div>
        </div>
 
@@ -130,7 +119,7 @@ export default function IngestionDashboard({
                 </div>
                 <div>
                    <h4 className="text-sm font-medium text-gray-900">File Upload</h4>
-                   <p className="text-xs text-gray-400">Completed (240MB)</p>
+                   <p className="text-xs text-gray-400">Completed</p>
                 </div>
               </div>
 
@@ -140,38 +129,52 @@ export default function IngestionDashboard({
                   <div className="w-8 h-8 rounded-full bg-green-50 text-green-600 flex items-center justify-center">
                     <CheckCircle2 className="w-5 h-5" />
                   </div>
-                  <div className="w-0.5 h-full bg-gray-200 my-1"></div>
+                  <div className="w-0.5 h-full bg-green-200 my-1"></div>
                 </div>
                 <div>
                    <h4 className="text-sm font-medium text-gray-900">Schema & Parsing</h4>
-                   <p className="text-xs text-gray-400">12 cols detected</p>
+                   <p className="text-xs text-gray-400">Completed</p>
                 </div>
               </div>
 
-              {/* Step 3: Dedupe (Active) */}
+              {/* Step 3: Dedupe & Process (Active/Done) */}
               <div className="flex gap-4 mb-8">
                 <div className="flex flex-col items-center">
-                  <div className="w-8 h-8 rounded-full border-2 border-orange-500 text-orange-600 flex items-center justify-center bg-white z-10">
-                    <RotateCw className="w-4 h-4 animate-spin" />
-                  </div>
-                  <div className="w-0.5 h-full bg-gray-200 my-1"></div>
+                  {status === 'completed' ? (
+                       <div className="w-8 h-8 rounded-full bg-green-50 text-green-600 flex items-center justify-center">
+                            <CheckCircle2 className="w-5 h-5" />
+                       </div>
+                  ) : (
+                       <div className="w-8 h-8 rounded-full border-2 border-orange-500 text-orange-600 flex items-center justify-center bg-white z-10">
+                            <RotateCw className="w-4 h-4 animate-spin" />
+                       </div>
+                  )}
+                  <div className={`w-0.5 h-full my-1 ${status === 'completed' ? 'bg-green-200' : 'bg-gray-200'}`}></div>
                 </div>
                 <div>
-                   <h4 className="text-sm font-medium text-orange-600">Deduplication</h4>
-                   <p className="text-xs text-gray-400">Checking against Master...</p>
+                   <h4 className={`text-sm font-medium ${status === 'processing' ? 'text-orange-600' : 'text-gray-900'}`}>Processing & Deduplication</h4>
+                   <p className="text-xs text-gray-400">
+                     {status === 'completed' ? 'Completed' : (isPaused ? 'Paused' : 'Running...')}
+                   </p>
                 </div>
               </div>
 
-              {/* Step 4: Merge (Pending) */}
+              {/* Step 4: Finalizing (Done) */}
               <div className="flex gap-4">
                 <div className="flex flex-col items-center">
-                  <div className="w-8 h-8 rounded-full border border-gray-200 text-gray-300 flex items-center justify-center">
-                     <Database className="w-4 h-4" />
-                  </div>
+                  {status === 'completed' ? (
+                       <div className="w-8 h-8 rounded-full bg-green-50 text-green-600 flex items-center justify-center">
+                            <CheckCircle2 className="w-5 h-5" />
+                       </div>
+                  ) : (
+                       <div className="w-8 h-8 rounded-full border border-gray-200 text-gray-300 flex items-center justify-center">
+                          <Database className="w-4 h-4" />
+                       </div>
+                  )}
                 </div>
                 <div>
-                   <h4 className="text-sm font-medium text-gray-400">Master Record Merge</h4>
-                   <p className="text-xs text-gray-400">Pending</p>
+                   <h4 className={`text-sm font-medium ${status === 'completed' ? 'text-gray-900' : 'text-gray-400'}`}>Finalizing</h4>
+                   <p className="text-xs text-gray-400">{status === 'completed' ? 'Ready' : 'Pending'}</p>
                 </div>
               </div>
            </div>
@@ -180,31 +183,29 @@ export default function IngestionDashboard({
          {/* Stats & Logs */}
          <div className="lg:col-span-2 space-y-6">
             
-            <div className="grid grid-cols-3 gap-4">
+            <div className="grid grid-cols-2 gap-4">
                <div className="bg-orange-50 p-4 rounded-xl border border-orange-100">
                   <p className="text-xs text-orange-600 font-medium uppercase">Processing Speed</p>
-                  <p className="text-2xl font-bold text-orange-600 mt-1">~{speed.toLocaleString()}</p>
+                  <p className="text-2xl font-bold text-orange-600 mt-1">{Math.round(speed).toLocaleString()}</p>
                   <p className="text-xs text-orange-400 mt-1">rows / sec</p>
                </div>
+               
+               {/* We could add Duplicates/Ignored count passed as prop if available, for now simplifying */}
                <div className="bg-white p-4 rounded-xl border border-gray-100">
-                  <p className="text-xs text-gray-500 font-medium uppercase">Duplicates Found</p>
-                  <p className="text-2xl font-bold text-gray-900 mt-1">842</p>
-                  <p className="text-xs text-gray-400 mt-1">skipped automatically</p>
-               </div>
-               <div className="bg-white p-4 rounded-xl border border-gray-100">
-                  <p className="text-xs text-orange-600 font-medium uppercase">Schema Errors</p>
-                  <p className="text-2xl font-bold text-gray-900 mt-1">12</p>
-                  <p className="text-xs text-gray-400 mt-1">rows flagged</p>
+                  <p className="text-xs text-gray-500 font-medium uppercase">Status</p>
+                  <p className="text-2xl font-bold text-gray-900 mt-1 capitalize">{isPaused ? 'Paused' : status}</p>
+                  <p className="text-xs text-gray-400 mt-1">Current State</p>
                </div>
             </div>
 
             <div className="bg-gray-900 rounded-xl p-4 font-mono text-sm h-64 overflow-hidden flex flex-col shadow-lg border border-gray-800">
-                <div className="flex-1 overflow-y-auto space-y-2 scroller">
+                <div className="flex-1 overflow-y-auto space-y-2 scroller flex flex-col-reverse">
                    {logs.map((log, i) => {
                      let colorClass = "text-gray-300";
-                     if (log.includes("[INFO]")) colorClass = "text-orange-400";
+                     if (log.includes("[INFO]")) colorClass = "text-blue-400";
                      if (log.includes("[SUCCESS]")) colorClass = "text-green-400";
                      if (log.includes("[WARN]")) colorClass = "text-yellow-400";
+                     if (log.includes("[ERROR]")) colorClass = "text-red-400";
                      
                      return (
                        <div key={i} className={`${colorClass} text-xs`}>
@@ -213,7 +214,7 @@ export default function IngestionDashboard({
                        </div>
                      )
                    })}
-                   {logs.length === 0 && <div className="text-gray-500 italic">Initializing worker nodes...</div>}
+                   {logs.length === 0 && <div className="text-gray-500 italic">Waiting for logs...</div>}
                 </div>
             </div>
          </div>

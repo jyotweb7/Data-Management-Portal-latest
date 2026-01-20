@@ -7,17 +7,23 @@ export default function UploadDesign({
   onFileSelect, 
   onNameChange, 
   onModeChange, 
+  onTableSelect,
   onStart, 
   tableName, 
-  importMode 
+  uploadType,
+  existingTables,
+  isLoading = false
 }: {
   onFileSelect: (f: File) => void,
   onNameChange: (s: string) => void,
-  onModeChange: (s: 'append' | 'overwrite') => void,
+  onModeChange: (s: 'new' | 'append' | 'overwrite') => void,
+  onTableSelect: (id: string) => void,
   onStart: () => void,
-  tableName: string,
-  importMode: 'append' | 'overwrite'
-}) {
+  tableName: string, // Acts as new name OR selected table ID
+  uploadType: 'new' | 'append' | 'overwrite',
+  existingTables: { id: string; name: string; display_name: string | null }[],
+  isLoading?: boolean
+}) { 
   const [dragActive, setDragActive] = useState(false);
   const [selectedFileName, setSelectedFileName] = useState('');
 
@@ -55,7 +61,7 @@ export default function UploadDesign({
     <div className="bg-gray-50 min-h-screen p-8 font-sans flex flex-col items-center pt-20">
       
       <div className="w-full max-w-3xl">
-        <h1 className="text-3xl font-bold text-gray-900 mb-2">Upload New Dataset</h1>
+        <h1 className="text-3xl font-bold text-gray-900 mb-2">Upload Data</h1>
         <p className="text-gray-500 mb-8">Import CSV, Excel, or JSON files to begin ingestion processing.</p>
         
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-8">
@@ -109,60 +115,112 @@ export default function UploadDesign({
 
           {/* Form Fields */}
           <div className="mt-8 space-y-6">
-            
-            {/* Dataset Name */}
-            <div>
-              <label className="block text-sm font-semibold text-gray-900 mb-2">Dataset Name</label>
-              <input 
-                type="text" 
-                value={tableName}
-                onChange={(e) => onNameChange(e.target.value)}
-                placeholder="Sales_Data_Q4_2023"
-                className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
-              />
-              <p className="text-xs text-gray-400 mt-1">This will be the table name in the master database.</p>
-            </div>
 
-            {/* Import Handling */}
-            <div>
-               <label className="block text-sm font-semibold text-gray-900 mb-3">Import Handling</label>
-               <div className="flex gap-6">
-                 <label className="flex items-center cursor-pointer">
+             {/* Import Mode */}
+             <div>
+               <label className="block text-sm font-semibold text-gray-900 mb-3">Import Mode</label>
+               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                 <label className={`
+                    relative flex flex-col p-4 border rounded-lg cursor-pointer transition-colors
+                    ${uploadType === 'new' ? 'border-orange-500 bg-orange-50' : 'border-gray-200 hover:border-orange-200'}
+                 `}>
                    <input 
                      type="radio" 
-                     name="importMode" 
-                     checked={importMode === 'append'}
-                     onChange={() => onModeChange('append')}
-                     className="w-5 h-5 text-orange-500 border-gray-300 focus:ring-orange-500"
+                     name="uploadType" 
+                     className="absolute invisible"
+                     checked={uploadType === 'new'}
+                     onChange={() => onModeChange('new')}
                    />
-                   <span className="ml-2 text-gray-700">Append to existing records</span>
+                   <span className={`text-sm font-bold mb-1 ${uploadType === 'new' ? 'text-orange-900' : 'text-gray-900'}`}>Add New Record</span>
+                   <span className={`text-xs ${uploadType === 'new' ? 'text-orange-700' : 'text-gray-500'}`}>Create a new source table</span>
                  </label>
-                 <label className="flex items-center cursor-pointer">
+                 
+                 <label className={`
+                    relative flex flex-col p-4 border rounded-lg cursor-pointer transition-colors
+                    ${uploadType === 'append' ? 'border-orange-500 bg-orange-50' : 'border-gray-200 hover:border-orange-200'}
+                 `}>
                    <input 
                      type="radio" 
-                     name="importMode" 
-                     checked={importMode === 'overwrite'}
-                     onChange={() => onModeChange('overwrite')}
-                     className="w-5 h-5 text-orange-500 border-gray-300 focus:ring-orange-500"
+                     name="uploadType" 
+                     className="absolute invisible"
+                     checked={uploadType === 'append'}
+                     onChange={() => onModeChange('append')}
                    />
-                   <span className="ml-2 text-gray-700">Overwrite existing table</span>
+                   <span className={`text-sm font-bold mb-1 ${uploadType === 'append' ? 'text-orange-900' : 'text-gray-900'}`}>Append</span>
+                   <span className={`text-xs ${uploadType === 'append' ? 'text-orange-700' : 'text-gray-500'}`}>Add to existing source</span>
+                 </label>
+
+                 <label className={`
+                    relative flex flex-col p-4 border rounded-lg cursor-pointer transition-colors
+                    ${uploadType === 'overwrite' ? 'border-orange-500 bg-orange-50' : 'border-gray-200 hover:border-orange-200'}
+                 `}>
+                   <input 
+                     type="radio" 
+                     name="uploadType" 
+                     className="absolute invisible"
+                     checked={uploadType === 'overwrite'}
+                     onChange={() => onModeChange('overwrite')}
+                   />
+                   <span className={`text-sm font-bold mb-1 ${uploadType === 'overwrite' ? 'text-orange-900' : 'text-gray-900'}`}>Overwrite</span>
+                   <span className={`text-xs ${uploadType === 'overwrite' ? 'text-orange-700' : 'text-gray-500'}`}>Replace existing source</span>
                  </label>
                </div>
             </div>
+            
+            {/* Dynamic Input based on Mode */}
+            {uploadType === 'new' ? (
+                <div>
+                  <label className="block text-sm font-semibold text-gray-900 mb-2">New Dataset Name</label>
+                  <input 
+                    type="text" 
+                    value={tableName}
+                    onChange={(e) => onNameChange(e.target.value)}
+                    placeholder="Sales_Data_Q4_2023"
+                    className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500"
+                  />
+                  <p className="text-xs text-gray-400 mt-1">This will be the table name in the master database.</p>
+                </div>
+            ) : (
+                <div>
+                   <label className="block text-sm font-semibold text-gray-900 mb-2">Select Existing Source</label>
+                   <select
+                      value={tableName} // Here tableName holds the ID
+                      onChange={(e) => onTableSelect(e.target.value)}
+                      className="w-full p-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500 bg-white"
+                   >
+                     <option value="">-- Select a source --</option>
+                     {existingTables.map(t => (
+                        <option key={t.id} value={t.id}>{t.display_name || t.name} ({t.name})</option>
+                     ))}
+                   </select>
+                   <p className="text-xs text-gray-400 mt-1">
+                     {uploadType === 'append' 
+                        ? 'Data will be added to this source. Duplicates within this file will be skipped if they match existing.'
+                        : 'WARNING: All existing data in this source will be PERMANENTLY DELETED before upload.'}
+                   </p>
+                </div>
+            )}
 
             <div className="pt-4 border-t border-gray-100">
                <button 
                   onClick={onStart}
-                  disabled={!selectedFileName || !tableName}
-                  className="w-full py-3 bg-orange-500 hover:bg-orange-600 text-white font-semibold rounded-lg shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  disabled={!selectedFileName || !tableName || isLoading}
+                  className="w-full py-3 bg-orange-500 hover:bg-orange-600 text-white font-semibold rounded-lg shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex justify-center items-center"
                >
-                 Start Processing
+                 {isLoading ? (
+                    <div className="flex space-x-1">
+                        <div className="w-2 h-2 bg-white rounded-full animate-bounce [animation-delay:-0.3s]"></div>
+                        <div className="w-2 h-2 bg-white rounded-full animate-bounce [animation-delay:-0.15s]"></div>
+                        <div className="w-2 h-2 bg-white rounded-full animate-bounce"></div>
+                    </div>
+                 ) : (
+                    uploadType === 'overwrite' ? 'Overwrite & Start Processing' : 'Start Processing'
+                 )}
                </button>
             </div>
-
-          </div>
-        </div>
       </div>
+    </div>
+    </div>
     </div>
   );
 }

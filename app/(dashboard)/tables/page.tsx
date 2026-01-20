@@ -11,13 +11,22 @@ interface Source {
   created_at: string;
 }
 
+import Pagination from '@/components/Pagination';
+
+// ... (existing imports)
+
 export default function SourcesPage() {
   const router = useRouter();
   const [sources, setSources] = useState<Source[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
+  
+  // Pagination State
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(5); // Smaller default for fewer sources usually
 
   const fetchSources = async () => {
+    // ... (existing fetchSources)
     setLoading(true);
     try {
       const res = await fetch('/api/sources');
@@ -34,6 +43,7 @@ export default function SourcesPage() {
   }, []);
 
   const deleteSource = async (id: string, name: string) => {
+    // ... (existing deleteSource)
     if (!confirm(`Are you sure you want to delete "${name}"? This action cannot be undone and will remove all associated data.`)) return;
 
     try {
@@ -45,6 +55,9 @@ export default function SourcesPage() {
       
       // Optimistic update
       setSources(prev => prev.filter(s => s.id !== id));
+      
+      // Trigger sidebar update immediately
+      window.dispatchEvent(new Event('dmp:refresh-sources'));
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : 'Unknown error';
       alert(`Failed to delete source: ${message}`);
@@ -56,8 +69,19 @@ export default function SourcesPage() {
       return name.toLowerCase().includes(searchTerm.toLowerCase());
   });
 
+  // Client-Side Pagination
+  const paginatedSources = filteredSources.slice(
+      (currentPage - 1) * pageSize,
+      currentPage * pageSize
+  );
+
+  // Reset page when search changes
+  useEffect(() => {
+     setCurrentPage(1);
+  }, [searchTerm]);
+
   return (
-    <div className="p-8">
+    <div className="p-8 pb-24">
       <div className="flex justify-between items-center mb-8">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">Data Sources</h1>
@@ -71,9 +95,10 @@ export default function SourcesPage() {
         </button>
       </div>
 
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+      <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden flex flex-col">
         {/* Filters */}
         <div className="p-4 border-b border-gray-200 flex gap-4">
+           {/* ... (existing filters) */}
            <div className="relative flex-1 max-w-md">
              <Search className="absolute left-3 top-2.5 h-4 w-4 text-gray-400" />
              <input 
@@ -98,7 +123,7 @@ export default function SourcesPage() {
                  {sources.length === 0 ? "No sources found. Add one to get started." : "No sources match your search."}
              </div>
            ) : (
-             filteredSources.map((source) => (
+             paginatedSources.map((source) => (
                <div key={source.id} className="p-4 hover:bg-orange-50/50 transition-colors flex items-center justify-between group">
                  <div className="flex items-center gap-4 cursor-pointer" onClick={() => router.push(`/sources/${source.id}`)}>
                    <div className="w-10 h-10 rounded-lg bg-orange-100 flex items-center justify-center text-orange-600 shrink-0">
@@ -132,6 +157,18 @@ export default function SourcesPage() {
              ))
            )}
         </div>
+
+        {/* Pagination */}
+        {!loading && filteredSources.length > 0 && (
+            <Pagination 
+                currentPage={currentPage}
+                totalCount={filteredSources.length}
+                pageSize={pageSize}
+                onPageChange={setCurrentPage}
+                onPageSizeChange={setPageSize}
+                pageSizeOptions={[5, 10, 20]} // Custom options for this page
+            />
+        )}
       </div>
     </div>
   )

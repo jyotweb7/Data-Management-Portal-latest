@@ -15,6 +15,7 @@ function cn(...inputs: ClassValue[]) {
 }
 
 // Types for our consolidated view
+// Types for our consolidated view
 interface SourceTable {
   id: string;
   name: string;
@@ -34,12 +35,32 @@ interface MasterRecord {
   conflict: boolean;
 }
 
+type RawRecord = {
+  id: string;
+  table_id: string;
+  created_at: string;
+  data: {
+    name?: string;
+    email?: string;
+    phone?: string;
+    [key: string]: unknown;
+  };
+};
+
 type FilterType = 'all' | 'multi' | 'conflict' | 'unique_email' | 'unique_phone';
+
+import Pagination from '@/components/Pagination';
+
+// ... existing imports
 
 export default function MasterPage() {
   const [data, setData] = useState<MasterRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<FilterType>('all');
+  
+  // Pagination State
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   useEffect(() => {
     async function init() {
@@ -61,23 +82,11 @@ export default function MasterPage() {
         .select('*');
 
       if (rawRecords) {
-        processRecords(rawRecords, tablesMap);
+        processRecords(rawRecords as unknown as RawRecord[], tablesMap);
       }
       setLoading(false);
     }
 
-    // Define local type for raw supabase response
-    type RawRecord = {
-      id: string;
-      table_id: string;
-      created_at: string;
-      data: {
-        name?: string;
-        email?: string;
-        phone?: string;
-        [key: string]: unknown;
-      };
-    };
 
     // Helper to find a value case-insensitively
     const findValue = (obj: Record<string, unknown> | null, keys: string[]) => {
@@ -193,6 +202,18 @@ export default function MasterPage() {
     }
   }, [data, filter]);
 
+  // Client-Side Pagination Logic
+  const paginatedRecords = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredRecords.slice(start, start + pageSize);
+  }, [filteredRecords, currentPage, pageSize]);
+
+  // Handler for filter changes
+  const handleFilterChange = (newFilter: FilterType) => {
+    setFilter(newFilter);
+    setCurrentPage(1); // Reset page on filter change
+  };
+
   return (
     <div className="p-8 space-y-8 pb-24">
       {/* Header */}
@@ -204,14 +225,12 @@ export default function MasterPage() {
         <p className="text-gray-500 mt-1">Consolidated records derived from multiple data sources.</p>
       </div>
 
-
-
       {/* Controls */}
       <div className="flex flex-col sm:flex-row justify-between items-center gap-4">
         <div className="flex items-center space-x-2 overflow-x-auto pb-2 sm:pb-0 w-full sm:w-auto no-scrollbar">
-          <FilterButton label="All Records" active={filter === 'all'} onClick={() => setFilter('all')} />
-          <FilterButton label="Multi-Source Only" active={filter === 'multi'} onClick={() => setFilter('multi')} />
-          <FilterButton label="Unique Email" active={filter === 'unique_email'} onClick={() => setFilter('unique_email')} />
+          <FilterButton label="All Records" active={filter === 'all'} onClick={() => handleFilterChange('all')} />
+          <FilterButton label="Multi-Source Only" active={filter === 'multi'} onClick={() => handleFilterChange('multi')} />
+          <FilterButton label="Unique Email" active={filter === 'unique_email'} onClick={() => handleFilterChange('unique_email')} />
           {/* Add more filters as needed */}
         </div>
 
@@ -228,7 +247,7 @@ export default function MasterPage() {
       </div>
 
       {/* Table Card */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+      <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-slate-100">
             <thead>
@@ -259,7 +278,7 @@ export default function MasterPage() {
                   </td>
                 </tr>
               ) : (
-                filteredRecords.map((record) => (
+                paginatedRecords.map((record) => (
                   <tr 
                     key={record.id} 
                     className={cn(
@@ -322,20 +341,21 @@ export default function MasterPage() {
           </table>
         </div>
         
-        {/* Pagination Footer (Static for now) */}
+        {/* Pagination Footer */}
         {!loading && filteredRecords.length > 0 && (
-          <div className="bg-slate-50 px-6 py-4 border-t border-slate-200 flex items-center justify-between">
-            <span className="text-sm text-slate-500">Showing all {filteredRecords.length} records</span>
-            <div className="flex space-x-2">
-              <button disabled className="px-3 py-1 border border-slate-300 rounded text-sm text-slate-400 cursor-not-allowed">Previous</button>
-              <button disabled className="px-3 py-1 border border-slate-300 rounded text-sm text-slate-400 cursor-not-allowed">Next</button>
-            </div>
-          </div>
+            <Pagination 
+                currentPage={currentPage}
+                totalCount={filteredRecords.length}
+                pageSize={pageSize}
+                onPageChange={setCurrentPage}
+                onPageSizeChange={setPageSize}
+            />
         )}
       </div>
     </div>
   );
 }
+// ... (rest of the file: FilterButton, ConfidenceBadge, Utilities)
 
 // -- Components & Helpers --
 

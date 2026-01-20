@@ -43,10 +43,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }, []);
 
     const signInWithOtp = async (email: string) => {
-        // Enforce existing user check by relying on Supabase configuration 
-        // OR by using `shouldCreateUser: false` if supported by the client lib/config
-        // The user request said: "only entered users in the database will be allowed there will be no signup."
-        // Supabase `signInWithOtp` with `shouldCreateUser: false` handles this.
         return supabase.auth.signInWithOtp({
             email: email,
             options: {

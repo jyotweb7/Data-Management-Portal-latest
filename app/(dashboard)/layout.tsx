@@ -2,10 +2,12 @@
 
 // import '../globals.css' // Removed: Global CSS is already imported in Root Layout
 import Link from 'next/link'
-import { LayoutGrid, UploadCloud, Database, FileText, Settings, Activity } from 'lucide-react'
+import { LayoutGrid, UploadCloud, Database, FileText, Settings, Activity, LogOut } from 'lucide-react'
+import { supabase } from '@/utils/supabase/client';
 import { useAuth } from '@/context/AuthContext';
 import { useRouter, usePathname } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import Image from 'next/image';
 
 interface Source {
   id: string;
@@ -22,20 +24,12 @@ export default function DashboardLayout({
   const router = useRouter();
   const pathname = usePathname();
   const [sources, setSources] = useState<Source[]>([]);
+  // Initialize based on path, but allow manual toggle
+  // We use a func to set initial state only once
   const [isSourcesOpen, setIsSourcesOpen] = useState(() => 
     pathname.startsWith('/sources') || pathname.startsWith('/tables')
   );
 
-  // Track previous pathname to handle changes during render
-  const [prevPath, setPrevPath] = useState(pathname);
-
-  // Adjust state during render if pathname changes (avoids double render/effect warning)
-  if (pathname !== prevPath) {
-    setPrevPath(pathname);
-    if (pathname.startsWith('/sources') || pathname.startsWith('/tables')) {
-      setIsSourcesOpen(true);
-    }
-  }
 
   useEffect(() => {
       if (!isLoading && !user) {
@@ -43,15 +37,47 @@ export default function DashboardLayout({
       }
   }, [user, isLoading, router]);
 
+  // Initial Fetch & Realtime Subscription
   useEffect(() => {
-      if (user) {
-          fetch('/api/sources')
-              .then(res => res.json())
-              .then(data => {
-                  if (data.data) setSources(data.data); 
-              })
-              .catch(err => console.error('Failed to fetch sources:', err));
-      }
+    if (user) {
+        const fetchSources = async () => {
+            try {
+              const res = await fetch('/api/sources');
+              const { data } = await res.json();
+              if (data) setSources(data);
+            } catch (err) {
+              console.error('Failed to fetch sources:', err);
+            }
+        };
+
+        fetchSources();
+
+        // Custom Event Listener for immediate local updates
+        const handleRefresh = () => fetchSources();
+        window.addEventListener('dmp:refresh-sources', handleRefresh);
+
+        // Realtime Subscription for Sidebar Sync
+        const channel = supabase
+            .channel('sidebar_sources_sync')
+            .on(
+                'postgres_changes',
+                {
+                    event: '*', // Listen for INSERT, UPDATE, DELETE
+                    schema: 'public',
+                    table: 'tables_registry'
+                },
+                () => {
+                    // Re-fetch on any change
+                    fetchSources();
+                }
+            )
+            .subscribe();
+
+        return () => {
+            window.removeEventListener('dmp:refresh-sources', handleRefresh);
+            supabase.removeChannel(channel);
+        };
+    }
   }, [user]);
 
   const handleLogout = async () => {
@@ -76,13 +102,13 @@ export default function DashboardLayout({
     <div className="flex h-screen bg-gray-50">
       
       {/* Sidebar */}
-      <aside className="w-64 bg-white border-r border-gray-200 flex-shrink-0 flex flex-col">
+      <aside className="w-64 bg-white border-r border-gray-200 shrink-0 flex flex-col">
         <div className="p-6 flex items-center gap-2">
-          <div className="w-8 h-8 bg-orange-500 rounded-lg flex items-center justify-center">
-             <LayoutGrid className="text-white w-5 h-5" />
+          <div className="w-8 h-8 rounded-lg overflow-hidden flex items-center justify-center relative">
+             <Image src="/jyot-logo.jpg" alt="Jyot Logo" fill className="object-cover" />
           </div>
-          <span className="text-xl font-bold text-gray-900 tracking-tight">DataGrid</span>
-          <span className="ml-2 px-2 py-0.5 rounded text-[10px] font-semibold bg-orange-100 text-orange-600 uppercase">Production</span>
+          <span className="text-xl font-bold text-gray-900 tracking-tight">Jyot Portal</span>
+          {/* <span className="ml-2 px-2 py-0.5 rounded text-[10px] font-semibold bg-orange-100 text-orange-600 uppercase">Production</span> */}
         </div>
 
         <nav className="mt-4 px-4 space-y-1 flex-1 overflow-y-auto">
@@ -106,7 +132,12 @@ export default function DashboardLayout({
           <div>
             <button 
                 onClick={() => {
-                  setIsSourcesOpen(true);
+                  // Toggle logic: If closed, open. If open, close.
+                  // Always navigate to /tables if checked? 
+                  // If user just wants to toggle, they might not want to navigate?
+                  // But usually the parent item is a link. 
+                  // Let's navigate AND toggle. 
+                  setIsSourcesOpen(!isSourcesOpen);
                   router.push('/tables');
                 }}
                 className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors focus:outline-none ${
@@ -117,6 +148,8 @@ export default function DashboardLayout({
                     <Database className="w-4 h-4 mr-3" />
                     Sources
                 </div>
+                {/* Chevron icon, stops propagation to allow independent toggling if we split valid targets? 
+                    For now, single button handles both. */}
                 <svg className={`w-4 h-4 transition-transform ${isSourcesOpen ? '' : '-rotate-90'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7"></path></svg>
             </button>
             
@@ -150,8 +183,8 @@ export default function DashboardLayout({
             Master Records
           </Link>
           
-          <Link href="/logs" className={`flex items-center px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-              isActive('/logs') ? 'bg-orange-50 text-orange-600' : 'text-gray-600 hover:bg-orange-50 hover:text-orange-600'
+          <Link href="/activity" className={`flex items-center px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+              isActive('/activity') ? 'bg-orange-50 text-orange-600' : 'text-gray-600 hover:bg-orange-50 hover:text-orange-600'
           }`}>
             <Activity className="w-4 h-4 mr-3" />
             Activity Logs
@@ -161,9 +194,9 @@ export default function DashboardLayout({
         <div className="p-4 border-t border-gray-200">
            <button 
             onClick={handleLogout}
-            className="w-full flex items-center px-3 py-2 rounded-lg text-sm font-medium text-gray-600 hover:bg-red-50 hover:text-red-600 transition-colors"
+            className="w-full flex items-center px-3 py-2 rounded-lg text-sm font-medium text-orange-600 hover:bg-red-50 hover:text-red-600 transition-colors"
            >
-            <Settings className="w-4 h-4 mr-3" /> {/* Keeping Settings Icon for consistency or swapping to LogOut if imported? Using Settings icon as requested 'replace settings... make it logout' implying position/function change mainly, but icon swap is better. Let's keep existing imports for now to minimize breakage unless I added LogOut to import. I'll check imports. */}
+            <LogOut className="w-4 h-4 mr-3" /> 
             Logout
           </button>
         </div>

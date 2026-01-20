@@ -1,8 +1,13 @@
+import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
-import { supabase } from '@/utils/supabase/client'; // Note: In API routes, use Service Role if RLS bypass needed, but using Client for now.
 
 export async function POST(request: Request) {
-  const { tableId, fileName, totalRows } = await request.json();
+  const { tableId, fileName, totalRows, actionType, userEmail } = await request.json();
+
+  // Admin Client
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+  const supabase = createClient(supabaseUrl, serviceRoleKey);
 
   // Check for existing pending session
   const { data: existingSession } = await supabase
@@ -36,6 +41,27 @@ export async function POST(request: Request) {
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  // Log Activity
+  if (actionType) {
+      let logAction = 'APPEND_DATA'; // Default
+      if (actionType === 'new') logAction = 'CREATE_TABLE';
+      if (actionType === 'overwrite') logAction = 'OVERWRITE_DATA';
+      if (actionType === 'append') logAction = 'APPEND_DATA';
+
+      // Get Table Name for Log
+      const { data: table } = await supabase.from('tables_registry').select('name, display_name').eq('id', tableId).single();
+      const resourceName = table ? (table.display_name || table.name) : fileName;
+
+      await supabase.from('activity_logs').insert({
+          action: logAction,
+          resource_name: resourceName,
+          resource_id: tableId,
+          user_email: userEmail || 'System',
+          details: { fileName, totalRows },
+          status: 'SUCCESS'
+      });
   }
 
   return NextResponse.json({ 
