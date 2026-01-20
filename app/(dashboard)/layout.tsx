@@ -2,10 +2,11 @@
 
 // import '../globals.css' // Removed: Global CSS is already imported in Root Layout
 import Link from 'next/link'
-import { LayoutGrid, UploadCloud, Database, FileText, Settings, Activity, LogOut, Table2 } from 'lucide-react'
+import { LayoutGrid, UploadCloud, Database, FileText, Activity, LogOut, Table2, LayoutDashboard } from 'lucide-react'
 import { supabase } from '@/utils/supabase/client';
 import { useAuth } from '@/context/AuthContext';
 import { useRouter, usePathname } from 'next/navigation';
+import { useIngestion } from '@/context/IngestionContext';
 import React, { useEffect, useState } from 'react';
 import Image from 'next/image';
 
@@ -23,6 +24,7 @@ export default function DashboardLayout({
   const { user, isLoading, signOut } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
+  const { isActive: isIngesting, progress: ingestionProgress, status: ingestionStatus } = useIngestion();
   const [sources, setSources] = useState<Source[]>([]);
   const [isSourcesOpen, setIsSourcesOpen] = useState(() => 
     pathname.startsWith('/sources') || pathname.startsWith('/tables')
@@ -148,7 +150,7 @@ export default function DashboardLayout({
           <Link href="/dashboard" className={`flex items-center px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
               isExact('/dashboard') ? 'bg-orange-50 text-orange-600' : 'text-gray-600 hover:bg-orange-50 hover:text-orange-600'
           }`}>
-            <LayoutGrid className="w-4 h-4 mr-3" />
+            <LayoutDashboard className="w-4 h-4 mr-3" />
             Dashboard
           </Link>
           
@@ -215,6 +217,29 @@ export default function DashboardLayout({
             Activity Logs
           </Link>
         </nav>
+
+        {isIngesting && (
+            <div className="mx-4 mb-4 p-3 bg-white rounded-lg border border-orange-200 shadow-sm">
+                <div className="flex justify-between items-center mb-2">
+                    <span className="text-xs font-semibold text-orange-600 animate-pulse">
+                        {ingestionStatus === 'uploading' ? 'Uploading...' : 'Processing...'}
+                    </span>
+                    <span className="text-xs font-bold text-gray-700">{Math.round(ingestionProgress)}%</span>
+                </div>
+                <div className="w-full bg-orange-100 rounded-full h-1.5 mb-2 overflow-hidden">
+                    <div 
+                        className="bg-orange-500 h-1.5 rounded-full transition-all duration-300" 
+                        style={{ width: `${ingestionProgress}%` }}
+                    ></div>
+                </div>
+                <Link 
+                    href="/tables/new" 
+                    className="block text-center text-xs text-gray-500 hover:text-orange-600 hover:underline"
+                >
+                    View Progress &rarr;
+                </Link>
+            </div>
+        )}
 
         <div className="p-4 border-t border-gray-200">
            <button 
