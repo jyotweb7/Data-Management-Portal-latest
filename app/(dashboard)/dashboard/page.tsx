@@ -63,7 +63,8 @@ export default function DashboardHome() {
         const { data: sourcesList } = await supabase
              .from('tables_registry')
              .select('id, name, display_name')
-             .limit(5);
+             .order('created_at', { ascending: true })
+             .limit(3);
 
         if (sessions) {
           const active = sessions.filter(s => s.status === 'PROCESSING' || s.status === 'UPLOADING');
@@ -78,7 +79,7 @@ export default function DashboardHome() {
             failedRows: 0 // Placeholder logic for now
           });
           
-          setRecentUploads(sessions.slice(0, 5));
+          setRecentUploads(sessions.slice(0, 6));
         }
 
         // Mocking health status for now as we don't have a 'health' column, but we list REAL sources.
