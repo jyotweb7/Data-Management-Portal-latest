@@ -9,12 +9,12 @@ import {
 } from 'lucide-react';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import Pagination from '@/components/Pagination';
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-// Types for our consolidated view
 // Types for our consolidated view
 interface SourceTable {
   id: string;
@@ -23,12 +23,12 @@ interface SourceTable {
 }
 
 interface MasterRecord {
-  id: string; // Generated ID (mst_...)
+  id: string; 
   original_ids: string[];
   name: string;
   email: string;
   phone: string;
-  sources: SourceTable[]; // Contributing sources
+  sources: SourceTable[]; 
   confidence: 'High' | 'Medium' | 'Low';
   lastUpdated: string;
   isMultiSource: boolean;
@@ -49,9 +49,6 @@ type RawRecord = {
 
 type FilterType = 'all' | 'multi' | 'conflict' | 'unique_email' | 'unique_phone';
 
-import Pagination from '@/components/Pagination';
-
-// ... existing imports
 
 export default function MasterPage() {
   const [data, setData] = useState<MasterRecord[]>([]);
@@ -130,9 +127,6 @@ export default function MasterPage() {
           if (item.table_id && !sourcesUsed.has(item.table_id)) {
             sourcesUsed.add(item.table_id);
             const tbl = tableMap[item.table_id];
-            // Push even if tbl is missing (fallback to ID needed?) 
-            // - current UI needs name/display_name. 
-            // If table missing from registry, we mock it to ensure badge shows up.
             if (tbl) {
                 sourceObjects.push(tbl);
             } else {
@@ -141,7 +135,23 @@ export default function MasterPage() {
           }
   
           // Extract Data safely
-          const nameVal = findValue(item.data, ['name', 'full name', 'fullname', 'first name']);
+          // Extract Data safely
+          let nameVal = findValue(item.data, ['name', 'full name', 'fullname']);
+          
+          // If no direct full name, try to construct from parts
+          if (!nameVal || typeof nameVal !== 'string' || nameVal.trim() === '') {
+              const fName = findValue(item.data, ['first name', 'firstname', 'fname', 'given name']);
+              const lName = findValue(item.data, ['last name', 'lastname', 'lname', 'surname', 'family name']);
+              
+              if (typeof fName === 'string' || typeof lName === 'string') {
+                  const f = typeof fName === 'string' ? fName.trim() : '';
+                  const l = typeof lName === 'string' ? lName.trim() : '';
+                  if (f || l) {
+                      nameVal = `${f} ${l}`.trim();
+                  }
+              }
+          }
+
           const emailVal = findValue(item.data, ['email', 'e-mail', 'email address', 'mail']);
           const phoneVal = findValue(item.data, ['phone', 'mobile', 'cell', 'telephone']);
 
@@ -355,7 +365,6 @@ export default function MasterPage() {
     </div>
   );
 }
-// ... (rest of the file: FilterButton, ConfidenceBadge, Utilities)
 
 // -- Components & Helpers --
 

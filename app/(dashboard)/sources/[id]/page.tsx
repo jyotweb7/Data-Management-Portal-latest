@@ -21,7 +21,7 @@ import Pagination from "@/components/Pagination";
 
 export default function SourceDetailsPage({ params }: { params: Promise<{ id: string }> }) {
     const { id } = use(params);
-    const { user } = useAuth();
+    const { user, session } = useAuth();
     const [records, setRecords] = useState<SourceRecord[]>([]);
     const [loading, setLoading] = useState(true);
     const [tableName, setTableName] = useState<string>("");
@@ -58,7 +58,7 @@ export default function SourceDetailsPage({ params }: { params: Promise<{ id: st
             const end = start + pageSize - 1;
 
             // Fetch records with pagination
-            const { data, count, error } = await supabase
+            const { data, count } = await supabase
                 .from('source_records')
                 .select('*', { count: 'exact' })
                 .eq('table_id', id)
@@ -82,13 +82,19 @@ export default function SourceDetailsPage({ params }: { params: Promise<{ id: st
     }, [id, currentPage, pageSize]); // Add dependencies
 
     const deleteSource = async () => {
+        if (!user?.email) {
+            alert("User email not found. Please log in again.");
+            return;
+        }
+
         if (!confirm(`Are you sure you want to delete "${tableName}"? This action cannot be undone.`)) return;
         
         try {
             const res = await fetch(`/api/sources/${id}`, { 
                 method: 'DELETE',
                 headers: {
-                    'x-user-email': user?.email || ''
+                    'x-user-email': user.email,
+                    'Authorization': `Bearer ${session?.access_token || ''}`
                 }
             });
             if (!res.ok) {

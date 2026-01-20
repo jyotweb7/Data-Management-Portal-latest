@@ -2,7 +2,7 @@
 
 // import '../globals.css' // Removed: Global CSS is already imported in Root Layout
 import Link from 'next/link'
-import { LayoutGrid, UploadCloud, Database, FileText, Settings, Activity, LogOut } from 'lucide-react'
+import { LayoutGrid, UploadCloud, Database, FileText, Settings, Activity, LogOut, Table2 } from 'lucide-react'
 import { supabase } from '@/utils/supabase/client';
 import { useAuth } from '@/context/AuthContext';
 import { useRouter, usePathname } from 'next/navigation';
@@ -24,27 +24,58 @@ export default function DashboardLayout({
   const router = useRouter();
   const pathname = usePathname();
   const [sources, setSources] = useState<Source[]>([]);
-  // Initialize based on path, but allow manual toggle
-  // We use a func to set initial state only once
   const [isSourcesOpen, setIsSourcesOpen] = useState(() => 
     pathname.startsWith('/sources') || pathname.startsWith('/tables')
   );
 
 
+  // Redirect if not logged in
   useEffect(() => {
       if (!isLoading && !user) {
           router.push('/login');
       }
   }, [user, isLoading, router]);
 
+  const [userRole, setUserRole] = useState('User');
+
+  useEffect(() => {
+    if (user) {
+        const fetchRole = async () => {
+             // Fetch all permissions to determine role
+             const { data: perms } = await supabase
+                .from('user_permissions')
+                .select('can_view, can_upload, can_delete')
+                .eq('user_id', user.id);
+            
+             if (perms && perms.length > 0) {
+                 // Determine highest privilege
+                 const hasDelete = perms.some(p => p.can_delete);
+                 const hasUpload = perms.some(p => p.can_upload);
+                 
+                 if (hasDelete) setUserRole('Admin');
+                 else if (hasUpload) setUserRole('Editor');
+                 else setUserRole('Viewer');
+             } else {
+                 // No specific permissions found
+                 setUserRole('User');
+             }
+        };
+        fetchRole();
+    }
+  }, [user]);
+
   // Initial Fetch & Realtime Subscription
   useEffect(() => {
     if (user) {
         const fetchSources = async () => {
             try {
-              const res = await fetch('/api/sources');
-              const { data } = await res.json();
+              const { data, error } = await supabase
+                .from('tables_registry')
+                .select('id, name, display_name')
+                .order('created_at', { ascending: false });
+
               if (data) setSources(data);
+              if (error) console.error('Error fetching sources:', error);
             } catch (err) {
               console.error('Failed to fetch sources:', err);
             }
@@ -105,7 +136,7 @@ export default function DashboardLayout({
       <aside className="w-64 bg-white border-r border-gray-200 shrink-0 flex flex-col">
         <div className="p-6 flex items-center gap-2">
           <div className="w-8 h-8 rounded-lg overflow-hidden flex items-center justify-center relative">
-             <Image src="/jyot-logo.jpg" alt="Jyot Logo" fill className="object-cover" />
+             <Image src="/jyot-logo.png" alt="Jyot Logo" fill className="object-cover" />
           </div>
           <span className="text-xl font-bold text-gray-900 tracking-tight">Jyot Portal</span>
           {/* <span className="ml-2 px-2 py-0.5 rounded text-[10px] font-semibold bg-orange-100 text-orange-600 uppercase">Production</span> */}
@@ -132,11 +163,6 @@ export default function DashboardLayout({
           <div>
             <button 
                 onClick={() => {
-                  // Toggle logic: If closed, open. If open, close.
-                  // Always navigate to /tables if checked? 
-                  // If user just wants to toggle, they might not want to navigate?
-                  // But usually the parent item is a link. 
-                  // Let's navigate AND toggle. 
                   setIsSourcesOpen(!isSourcesOpen);
                   router.push('/tables');
                 }}
@@ -148,8 +174,6 @@ export default function DashboardLayout({
                     <Database className="w-4 h-4 mr-3" />
                     Sources
                 </div>
-                {/* Chevron icon, stops propagation to allow independent toggling if we split valid targets? 
-                    For now, single button handles both. */}
                 <svg className={`w-4 h-4 transition-transform ${isSourcesOpen ? '' : '-rotate-90'}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7"></path></svg>
             </button>
             
@@ -162,10 +186,11 @@ export default function DashboardLayout({
                             <Link 
                                 key={source.id} 
                                 href={`/sources/${source.id}`}
-                                className={`block px-2 py-1.5 rounded-md text-sm truncate transition-colors ${
-                                    isExact(`/sources/${source.id}`) ? 'text-orange-600 bg-orange-50 font-medium' : 'text-gray-500 hover:text-orange-600 hover:bg-orange-50'
+                                className={`px-2 flex items-center py-1.5 rounded-md text-sm truncate transition-colors ${
+                                    isExact(`/sources/${source.id}`) ? 'text-orange-600 bg-orange-50 font-medium' : 'text-gray-400 hover:text-orange-600 hover:bg-orange-50'
                                 }`}
                             >
+                                <Table2 className="w-4 h-4 mr-3" />
                                 {source.display_name || source.name}
                             </Link>
                         ))
@@ -207,7 +232,7 @@ export default function DashboardLayout({
              {user.email?.charAt(0).toUpperCase() || 'U'}
            </div>
            <div className="flex-1 min-w-0">
-             <p className="text-sm font-medium text-gray-900 truncate">User</p>
+             <p className="text-sm font-medium text-gray-900 truncate">{userRole}</p>
              <p className="text-xs text-gray-400 truncate">{user.email}</p>
            </div>
          </div>

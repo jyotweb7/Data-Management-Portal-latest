@@ -27,6 +27,20 @@ export async function POST(request: Request) {
   }
 
   // Create new session
+
+  // RBAC: Check for Upload Permission using RPC
+  // This securely checks if the email (provided by client) maps to a user with 'can_upload' for this table.
+  const { data: hasPermission, error: permError } = await supabase.rpc('check_user_permission', {
+    p_email: userEmail,
+    p_table_id: tableId,
+    p_permission_type: 'can_upload'
+  });
+
+  if (permError || !hasPermission) {
+      console.warn(`[RBAC] Upload denied for ${userEmail} on table ${tableId}`);
+      return NextResponse.json({ error: 'Permission denied: You do not have upload access to this table.' }, { status: 403 });
+  }
+
   const { data, error } = await supabase
     .from('upload_sessions')
     .insert({

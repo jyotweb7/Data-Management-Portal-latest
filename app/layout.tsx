@@ -9,7 +9,7 @@ export const metadata: Metadata = {
   title: 'Jyot Portal',
   description: 'Master Data Management',
   icons: {
-    icon: '/jyot-logo.jpg',
+    icon: '/jyot-logo.png',
   },
 }
 

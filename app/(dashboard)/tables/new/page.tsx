@@ -55,11 +55,36 @@ export default function NewTablePage() {
     cancelledRef.current = false;
     setIsPaused(false);
     
+    
+    if (!user?.id) {
+        alert('You must be logged in to upload.');
+        setIsStarting(false);
+        return;
+    }
+
     try {
-      let targetTableId = tableName; // Default assumption for append/overwrite (tableName holds ID)
+      let targetTableId = tableName; 
+
+      // Permission Check for Existing Tables (Append/Overwrite)
+      if (uploadType !== 'new') {
+          // You need 'can_upload' on the specific table
+          const { data: perms } = await supabase
+            .from('user_permissions')
+            .select('can_upload')
+            .eq('user_id', user.id)
+            .eq('table_id', targetTableId)
+            .single();
+          
+          if (!perms?.can_upload) {
+             alert('You do not have permission to upload to this source.');
+             setIsStarting(false);
+             return;
+          }
+      }
 
       // 1. Handle NEW Table
       if (uploadType === 'new') {
+         // ...
           // Check collision
           const { data: existing } = await supabase
             .from('tables_registry')
@@ -75,7 +100,7 @@ export default function NewTablePage() {
 
           const { data: tableData, error: createError } = await supabase
             .from('tables_registry')
-            .insert({ name: tableName, display_name: tableName })
+            .insert({ name: tableName, display_name: tableName, created_by: user.id })
             .select()
             .single();
             

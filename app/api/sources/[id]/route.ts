@@ -8,7 +8,31 @@ export async function DELETE(
   const { id } = await params;
 
   // Get User Email from Header
-  const userEmail = request.headers.get('x-user-email') || 'System (Admin)';
+  // Get User Email from Header or Token
+  let userEmail = request.headers.get('x-user-email');
+
+  if (!userEmail) {
+      const authHeader = request.headers.get('Authorization');
+      if (authHeader) {
+          const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+          const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+          
+          if (supabaseUrl && anonKey) {
+             const scopedClient = createClient(supabaseUrl, anonKey, {
+                global: { headers: { Authorization: authHeader } }
+             });
+             const { data: { user } } = await scopedClient.auth.getUser();
+             if (user?.email) {
+                 userEmail = user.email;
+             }
+          }
+      }
+  }
+
+  if (!userEmail) {
+      userEmail = 'System (Admin)';
+      console.warn('[RBAC] No user email found in headers. Defaulting to System (Admin).');
+  }
 
   // Use Service Role Key to bypass RLS for deletion
   // The standard client (anon key) usually does not have DELETE permissions.
@@ -22,6 +46,27 @@ export async function DELETE(
   }
 
   const supabase = createClient(supabaseUrl, serviceRoleKey);
+  
+  // RBAC: Check for Delete Permission
+  const { data: hasDeletePermission, error: permError } = await supabase.rpc('check_user_permission', {
+      p_email: userEmail,
+      p_table_id: id,
+      p_permission_type: 'can_delete'
+  });
+
+  if (permError || !hasDeletePermission) {
+      console.warn(`[RBAC] Delete denied for ${userEmail} on table ${id}`);
+       // Log Failure Attempt
+      await supabase.from('activity_logs').insert({
+          action: 'DELETE_TABLE',
+          resource_name: 'Unknown (Access Denied)',
+          resource_id: id,
+          user_email: userEmail,
+          status: 'FAILED',
+          details: { error: 'Access Denied: Insufficient permissions.' }
+      });
+      return NextResponse.json({ error: 'Permission denied: You do not have delete access.' }, { status: 403 });
+  }
 
   // 0. Get Details for Logging
   let tableDetails = { name: 'Unknown', display_name: 'Unknown' };
@@ -62,6 +107,16 @@ export async function DELETE(
 
   if (sessionsError) {
     return NextResponse.json({ error: 'Failed to delete sessions: ' + sessionsError.message }, { status: 500 });
+  }
+
+  // 2.5 Delete user permissions (fix foreign key constraint)
+  const { error: permissionsError } = await supabase
+    .from('user_permissions')
+    .delete()
+    .eq('table_id', id);
+
+  if (permissionsError) {
+      return NextResponse.json({ error: 'Failed to delete permissions: ' + permissionsError.message }, { status: 500 });
   }
 
   // 3. Delete from registry

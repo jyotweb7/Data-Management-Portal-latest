@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { supabase } from '@/utils/supabase/client';
+import { createClient } from '@supabase/supabase-js';
 import crypto from 'crypto';
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -22,6 +22,12 @@ export async function POST(request: Request) {
     data: row,
     row_hash: generateHash(row)
   }));
+  
+  // Use Service Role Key to bypass RLS for trusted batch upload
+  const supabase = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!
+  );
   
   const { data, error } = await supabase
     .from('source_records')

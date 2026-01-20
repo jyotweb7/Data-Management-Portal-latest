@@ -11,29 +11,38 @@ interface Source {
   created_at: string;
 }
 
+import { supabase } from '@/utils/supabase/client';
 import Pagination from '@/components/Pagination';
 
-// ... (existing imports)
+import { useAuth } from '@/context/AuthContext';
 
 export default function SourcesPage() {
   const router = useRouter();
+  const { user, session } = useAuth();
   const [sources, setSources] = useState<Source[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   
   // Pagination State
   const [currentPage, setCurrentPage] = useState(1);
-  const [pageSize, setPageSize] = useState(5); // Smaller default for fewer sources usually
+  const [pageSize, setPageSize] = useState(5);
 
   const fetchSources = async () => {
-    // ... (existing fetchSources)
     setLoading(true);
     try {
-      const res = await fetch('/api/sources');
-      const { data } = await res.json();
-      if (data) setSources(data);
-    } catch {
-      console.error('Failed to fetch sources');
+      // Direct Client-Side Fetch (Safe & Respects RLS)
+      const { data, error } = await supabase
+        .from('tables_registry')
+        .select('id, name, display_name, created_at')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+         console.error('Error fetching sources:', error);
+      } else if (data) {
+         setSources(data as Source[]);
+      }
+    } catch (err) {
+      console.error('Failed to fetch sources:', err);
     }
     setLoading(false);
   };
@@ -43,11 +52,21 @@ export default function SourcesPage() {
   }, []);
 
   const deleteSource = async (id: string, name: string) => {
-    // ... (existing deleteSource)
+    if (!user?.email) {
+        alert("User email not found. Please log in again.");
+        return;
+    }
+
     if (!confirm(`Are you sure you want to delete "${name}"? This action cannot be undone and will remove all associated data.`)) return;
 
     try {
-      const res = await fetch(`/api/sources/${id}`, { method: 'DELETE' });
+      const res = await fetch(`/api/sources/${id}`, { 
+        method: 'DELETE',
+        headers: {
+            'x-user-email': user.email,
+            'Authorization': `Bearer ${session?.access_token || ''}`
+        }
+      });
       if (!res.ok) {
         const err = await res.json();
         throw new Error(err.error || 'Deletion failed');
