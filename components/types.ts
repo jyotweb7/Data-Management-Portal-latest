@@ -1,10 +1,10 @@
-export type FilterJoin = "AND" | "OR" | null;
+export type Operator = "=" | "!=" | "<" | ">" | "<=" | ">=" | "LIKE" | "ILIKE" | "IN";
 
 export interface FilterCondition {
   field: string;
-  operator: string;
+  operator: Operator;
   value: string;
-  join: FilterJoin;
+  join: "AND" | "OR" | null;
 }
 
 export interface FilterGroup {

@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
+import { useFilteredDownload } from "@/hooks/useFilteredDownload";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -10,8 +11,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Download } from "lucide-react";
-import { FilterCondition } from "./types";
+import { Download, Loader2, AlertTriangle } from "lucide-react";
+import { FilterGroup } from "./types";
+import { parseSqlToFilters } from "@/utils/sqlParser";
 
 // Helper
 const toast = {
@@ -24,107 +26,64 @@ export function SqlPreview({
   selectedColumns,
   filters,
   sqlPreview,
-  setSqlPreview,
-  isManualEdit,
+  manualQuery,
+  setManualQuery,
   fileFormat,
   setFileFormat,
   onApply,
   uniqueColumnFilter,
+  data, // Add this
 }: {
   tableName: string | null;
   selectedColumns: string[];
-  filters: FilterCondition[];
+  filters: FilterGroup[];
   sqlPreview: string;
-  setSqlPreview: (val: string) => void;
-  isManualEdit: boolean;
+  manualQuery: string | null;
+  setManualQuery: (val: string | null) => void;
   fileFormat: "csv" | "xlsx";
   setFileFormat: (val: "csv" | "xlsx") => void;
   onApply: (
-    filters: FilterCondition[],
+    filters: FilterGroup[],
     whereClause: string | null,
     uniqueColumn: string | null
   ) => Promise<void>;
   uniqueColumnFilter: string | null;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  data?: any[];
 }) {
-  const [manualQuery, setManualQuery] = useState(sqlPreview);
-
-  useEffect(() => {
-    setManualQuery(sqlPreview);
-  }, [sqlPreview]);
+  const { isDownloading, downloadFiltered } = useFilteredDownload();
+  const [error, setError] = useState<string | null>(null);
 
   const handleDownload = async () => {
-    if (!tableName) {
-      toast.error("No table selected");
-      return;
-    }
-    try {
-      const token = localStorage.getItem("access_token");
-      // Need backend support for this, keeping code structure
-      /*
-      if (!token) {
-        toast.error("Not authenticated");
-        return;
-      }
-      */
-      const validFilters = filters.filter((f) => f.field && f.value);
-      const payload = {
-        table_name: tableName,
-        selected_columns: selectedColumns,
-        filters: validFilters,
-        where_clause_override: validFilters.length > 0 ? sqlPreview : null,
-        unique_column: uniqueColumnFilter,
-      };
-      console.log("Download Payload (unique_column: " + uniqueColumnFilter + "):", payload);
-      
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL || ''; 
-      if (!apiUrl) {
-         toast.error("API URL not configured for download");
-         return;
-      }
-
-      const response = await fetch(
-        `${apiUrl}/filtering/download_filtered/?file_format=${fileFormat}`,
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify(payload),
-        }
-      );
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.detail || "Download failed");
-      }
-      const blob = await response.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `filtered_${tableName}.${fileFormat}`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      window.URL.revokeObjectURL(url);
-      toast.success("Download successful");
-    } catch (err: unknown) {
-      const errorMessage = err instanceof Error ? err.message : "Unknown error";
-      console.error("Download error:", err);
-      toast.error("Download failed: " + errorMessage);
-    }
+      await downloadFiltered({
+          tableName,
+          filters,
+          sqlPreview,
+          manualQuery,
+          uniqueColumnFilter,
+          selectedColumns: selectedColumns || [],
+          fileFormat,
+          data
+      });
   };
 
   return (
     <div className="space-y-4">
       <Textarea
-        value={manualQuery}
+        value={manualQuery ?? sqlPreview}
         onChange={(e) => {
           setManualQuery(e.target.value);
-          setSqlPreview(e.target.value);
+          if (error) setError(null);
         }}
-        className="min-h-[100px] font-mono text-sm"
-        placeholder="Enter SQL WHERE clause or view generated query"
+        className={`min-h-[100px] font-mono text-sm ${error ? "border-red-500 focus-visible:ring-red-500" : ""}`}
+        placeholder="Enter SQL WHERE clause (e.g. name = 'John' AND age > 20)"
       />
+      {error && (
+        <div className="flex items-center text-sm text-red-600 bg-red-50 px-3 py-2 rounded-md border border-red-200 animate-in fade-in slide-in-from-top-1">
+           <AlertTriangle className="h-4 w-4 mr-2 shrink-0" />
+           {error}
+        </div>
+      )}
       <div className="flex flex-wrap gap-2 items-center">
         <div className="w-24">
             <Select
@@ -143,25 +102,29 @@ export function SqlPreview({
         <Button
           variant="outline"
           onClick={async () => {
-            const validFilters = filters.filter((f) => f.field && f.value);
-            try {
-              await onApply(
-                validFilters,
-                validFilters.length > 0 ? sqlPreview : null,
-                uniqueColumnFilter
-              );
-              console.log("SQL Query for Apply:", sqlPreview);
-            } catch (err: unknown) {
-              const errorMessage = err instanceof Error ? err.message : "Unknown error";
-              console.error("Apply error:", err);
-              toast.error("Apply failed: " + errorMessage);
-            }
+             let finalFilters = filters;
+             let queryToApply = sqlPreview;
+             
+             if (manualQuery !== null) {
+                 queryToApply = manualQuery;
+                 try {
+                     finalFilters = parseSqlToFilters(manualQuery);
+                     setError(null);
+                     toast.success("Query parsed successfully");
+                 } catch (err: unknown) {
+                    const errorMessage = (err as Error).message || "Invalid SQL syntax";
+                    setError(errorMessage);
+                    return; 
+                 }
+             }
+             
+             await onApply(finalFilters, queryToApply, uniqueColumnFilter);
           }}
         >
           Apply Filter
         </Button>
-        <Button onClick={handleDownload}>
-          <Download className="mr-2 h-4 w-4" />
+        <Button onClick={handleDownload} disabled={isDownloading}>
+          {isDownloading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
           Download
         </Button>
       </div>

@@ -12,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Plus, Trash2 } from "lucide-react";
 import { Card } from "@/components/ui/card";
-import { FilterCondition, FilterGroup } from "./types";
+import { FilterCondition, FilterGroup } from "@/components/types";
 
 // Helper for toast since we might not have sonner
 const toast = {

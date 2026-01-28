@@ -5,13 +5,16 @@ import { supabase } from '@/utils/supabase/client';
 import { 
   AlertTriangle, 
   Download, 
-  Plus
+  Plus,
+  Loader2
 } from 'lucide-react';
+import { useFilteredDownload } from "@/hooks/useFilteredDownload";
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import Pagination from '@/components/Pagination';
 import { FilterBuilder } from '@/components/FilterBuilder';
 import { SqlPreview } from '@/components/SqlPreview';
+import { ColumnSelector } from '@/components/ColumnSelector';
 import type { FilterGroup, FilterCondition } from '@/components/types';
 
 function cn(...inputs: ClassValue[]) {
@@ -54,6 +57,7 @@ type FilterType = 'all' | 'multi' | 'conflict' | 'unique_email' | 'unique_phone'
 
 
 export default function MasterPage() {
+  const { isDownloading, downloadFiltered } = useFilteredDownload();
   const [data, setData] = useState<MasterRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<FilterType>('all');
@@ -68,21 +72,22 @@ export default function MasterPage() {
   const [uniqueColumnFilter, setUniqueColumnFilter] = useState<string | null>(null);
   const [fileFormat, setFileFormat] = useState<'csv' | 'xlsx'>('csv');
   const [activeTab, setActiveTab] = useState<'filter' | 'preview' | null>(null);
+  const [sqlDraft, setSqlDraft] = useState<string | null>(null);
+
+
   
   // Available columns for the filter builder
-  const filterColumns = ['name', 'email', 'phone', 'confidence', 'isMultiSource'];
+  const filterColumns = ['name', 'email', 'phone', 'confidence', 'isMultiSource', 'lastUpdated', 'sources'];
+  const [visibleColumns, setVisibleColumns] = useState<string[]>(filterColumns);
 
-  const handleApplyAdvancedFilters = async (
-    appliedFilters: any[], // using any to bypass slight type mismatch if strict
+  const handleApplyAdvancedFilters = (
+    appliedFilters: FilterGroup[], 
     whereClause: string | null,
     uniqueColumn: string | null
   ) => {
-      console.log("Applying advanced filters:", whereClause);
-      // Here you would typically trigger a fetch with the new where clause
-      // For now, let's just log it as the user asked for a replica of logic
-      
-      // If we wanted to filter client-side based on the "whereClause" string, it would be complex parser.
-      // Assuming this is preparing for a backend feature.
+      setFilters(appliedFilters);
+      setUniqueColumnFilter(uniqueColumn);
+      setActiveTab(null);
   };
 
   useEffect(() => {
@@ -109,7 +114,6 @@ export default function MasterPage() {
       }
       setLoading(false);
     }
-
 
     // Helper to find a value case-insensitively
     const findValue = (obj: Record<string, unknown> | null, keys: string[]) => {
@@ -160,7 +164,6 @@ export default function MasterPage() {
             }
           }
   
-          // Extract Data safely
           // Extract Data safely
           let nameVal = findValue(item.data, ['name', 'full name', 'fullname']);
           
@@ -228,15 +231,97 @@ export default function MasterPage() {
 
     init();
   }, []);
-
   const filteredRecords = useMemo(() => {
+    // Helper: Evaluate a single condition
+    const evaluateCondition = (record: MasterRecord, filter: FilterCondition): boolean => {
+      if (!filter.field || !filter.value) return true;
+      
+      const val = record[filter.field as keyof MasterRecord];
+      const fieldStr = val !== undefined && val !== null ? String(val).toLowerCase() : '';
+      const filterVal = filter.value.toLowerCase();
+
+      switch (filter.operator) {
+          case '=': return fieldStr === filterVal;
+          case '!=': return fieldStr !== filterVal;
+          case '>': return fieldStr > filterVal;
+          case '<': return fieldStr < filterVal;
+          case '>=': return fieldStr >= filterVal;
+          case '<=': return fieldStr <= filterVal;
+          case 'LIKE': // Fallthrough to contains
+          case 'ILIKE': return fieldStr.includes(filterVal);
+          default: return true;
+      }
+    };
+
+    // Helper: Check if record matches all filter groups
+    const matchesFilters = (record: MasterRecord) => {
+        const evaluateGroup = (group: FilterGroup) => {
+             if (group.filters.length === 0) return true;
+             
+             let finalRes = false;
+             let chunkRes = true;
+             
+             group.filters.forEach((filter, idx) => {
+                 const res = evaluateCondition(record, filter);
+                 if (idx === 0) {
+                     chunkRes = res;
+                 } else {
+                     if (filter.join === 'OR') {
+                         finalRes = finalRes || chunkRes;
+                         chunkRes = res;
+                     } else {
+                         chunkRes = chunkRes && res;
+                     }
+                 }
+             });
+             return finalRes || chunkRes;
+        };
+
+        if (filters.length === 0) return true;
+
+        let finalRes = false;
+        let chunkRes = true;
+
+        filters.forEach((group, idx) => {
+             const res = evaluateGroup(group);
+             if (idx === 0) {
+                 chunkRes = res;
+             } else {
+                 if (group.join === 'OR') {
+                     finalRes = finalRes || chunkRes;
+                     chunkRes = res;
+                 } else {
+                     chunkRes = chunkRes && res;
+                 }
+             }
+        });
+        return finalRes || chunkRes;
+    };
+
+    let res = data;
+
+    // 1. Basic Quick Filters
     switch (filter) {
-      case 'multi': return data.filter(r => r.isMultiSource);
-      case 'unique_email': return data.filter(r => r.email !== '--');
-      // Add other cases as needed
-      default: return data;
+      case 'multi': res = res.filter(r => r.isMultiSource); break;
+      case 'unique_email': res = res.filter(r => r.email !== '--'); break;
     }
-  }, [data, filter]);
+
+    // 2. Advanced Filters
+    res = res.filter(r => matchesFilters(r));
+
+    // 3. Unique Column Distinct Filter
+    if (uniqueColumnFilter) {
+        const seen = new Set();
+        res = res.filter(r => {
+            const val = r[uniqueColumnFilter as keyof MasterRecord];
+            if (seen.has(val)) return false;
+            seen.add(val);
+            return true;
+        });
+    }
+
+    return res;
+  }, [data, filter, filters, uniqueColumnFilter]);
 
   // Client-Side Pagination Logic
   const paginatedRecords = useMemo(() => {
@@ -298,11 +383,18 @@ export default function MasterPage() {
              </button>
            </div>
 
-           {/* View Columns Placeholder */}
-           <button className="flex items-center px-3 py-1.5 border border-slate-200 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition-colors bg-white">
-              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mr-2 w-4 h-4"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><line x1="9" x2="9" y1="3" y2="21"/></svg>
-              View Columns
-           </button>
+           <div className="relative">
+             <ColumnSelector 
+                allColumns={filterColumns}
+                visibleColumns={visibleColumns}
+                onToggleColumn={(col) => {
+                    setVisibleColumns(prev => 
+                        prev.includes(col) ? prev.filter(c => c !== col) : [...prev, col]
+                    );
+                }}
+                onReset={() => setVisibleColumns(filterColumns)}
+             />
+           </div>
 
            {/* Popup Card */}
            {activeTab && (
@@ -312,11 +404,17 @@ export default function MasterPage() {
                     tableName="master_records"
                     columns={filterColumns}
                     filters={filters}
-                    setFilters={setFilters}
+                    setFilters={(val) => {
+                        setFilters(val);
+                        setSqlDraft(null);
+                    }}
                     sqlPreview={sqlPreview}
                     setSqlPreview={setSqlPreview}
                     onClear={(uniqueCol) => setUniqueColumnFilter(uniqueCol)}
-                    onApply={handleApplyAdvancedFilters}
+                    onApply={(f, w, u) => {
+                        setSqlDraft(null);
+                        handleApplyAdvancedFilters(f, w, u);
+                    }}
                     uniqueColumnFilter={uniqueColumnFilter}
                     setUniqueColumnFilter={setUniqueColumnFilter}
                   />
@@ -325,32 +423,46 @@ export default function MasterPage() {
                   <SqlPreview 
                     tableName="master_records"
                     selectedColumns={filterColumns}
-                    filters={filters.flatMap(g => g.filters)}
+                    filters={filters}
                     sqlPreview={sqlPreview}
-                    setSqlPreview={setSqlPreview}
-                    isManualEdit={false}
+                    manualQuery={sqlDraft}
+                    setManualQuery={setSqlDraft}
                     fileFormat={fileFormat}
                     setFileFormat={setFileFormat}
-                    onApply={async (f: FilterCondition[], w: string | null, u: string | null) => {
-                        await handleApplyAdvancedFilters(f, w, u);
+                    onApply={async (newGroups: FilterGroup[], w: string | null, u: string | null) => {
+                        handleApplyAdvancedFilters(newGroups, w, u);
                     }}
                     uniqueColumnFilter={uniqueColumnFilter}
+                    data={filteredRecords}
                   />
                )}
              </div>
            )}
         </div>
         
-        {/* <div className="flex items-center space-x-3 w-full sm:w-auto">
-           <button className="flex items-center justify-center px-4 py-2 border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-50 text-sm font-medium transition-colors w-full sm:w-auto">
+        <div className="flex items-center space-x-3 w-full sm:w-auto">
+           {/* <button className="flex items-center justify-center px-4 py-2 border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-50 text-sm font-medium transition-colors w-full sm:w-auto">
             <Plus className="w-4 h-4 mr-2" />
             Add Filter
-          </button>
-          <button className="flex items-center justify-center px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 text-sm font-medium transition-colors shadow-sm w-full sm:w-auto">
-            <Download className="w-4 h-4 mr-2" />
+          </button> */}
+          <button 
+            onClick={() => downloadFiltered({
+                 tableName: 'master_records',
+                 filters,
+                 sqlPreview,
+                 manualQuery: sqlDraft,
+                 uniqueColumnFilter,
+                 selectedColumns: visibleColumns,
+                 fileFormat: fileFormat,
+                 data: filteredRecords
+             })}
+            disabled={isDownloading}
+            className="flex items-center justify-center px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700 text-sm font-medium transition-colors shadow-sm w-full sm:w-auto disabled:opacity-50"
+          >
+            {isDownloading ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : <Download className="w-4 h-4 mr-2" />}
             Export
           </button>
-        </div> */}
+        </div>
       </div>
 
       {/* Advanced Filter Section */}
@@ -363,12 +475,12 @@ export default function MasterPage() {
             <thead>
               <tr className="bg-slate-50/50">
                 <th className="px-6 py-4 text-left text-xs font-semibold text-orange-600 uppercase tracking-wider">Master ID</th>
-                <th className="px-6 py-4 text-left text-xs font-semibold text-orange-600 uppercase tracking-wider">Name (Inferred)</th>
-                <th className="px-6 py-4 text-left text-xs font-semibold text-orange-600 uppercase tracking-wider">Email Address</th>
-                <th className="px-6 py-4 text-left text-xs font-semibold text-orange-600 uppercase tracking-wider">Phone</th>
-                <th className="px-6 py-4 text-left text-xs font-semibold text-orange-600 uppercase tracking-wider">Sources</th>
-                <th className="px-6 py-4 text-left text-xs font-semibold text-orange-600 uppercase tracking-wider">Confidence</th>
-                <th className="px-6 py-4 text-left text-xs font-semibold text-orange-600 uppercase tracking-wider">Last Updated</th>
+                {visibleColumns.includes('name') && <th className="px-6 py-4 text-left text-xs font-semibold text-orange-600 uppercase tracking-wider">Name (Inferred)</th>}
+                {visibleColumns.includes('email') && <th className="px-6 py-4 text-left text-xs font-semibold text-orange-600 uppercase tracking-wider">Email Address</th>}
+                {visibleColumns.includes('phone') && <th className="px-6 py-4 text-left text-xs font-semibold text-orange-600 uppercase tracking-wider">Phone</th>}
+                {visibleColumns.includes('sources') && <th className="px-6 py-4 text-left text-xs font-semibold text-orange-600 uppercase tracking-wider">Sources</th>}
+                {visibleColumns.includes('confidence') && <th className="px-6 py-4 text-left text-xs font-semibold text-orange-600 uppercase tracking-wider">Confidence</th>}
+                {visibleColumns.includes('lastUpdated') && <th className="px-6 py-4 text-left text-xs font-semibold text-orange-600 uppercase tracking-wider">Last Updated</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -401,49 +513,61 @@ export default function MasterPage() {
                          {record.id}
                        </span>
                     </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                       <div className="flex items-center">
-                         <div className="h-8 w-8 rounded bg-linear-to-br from-orange-100 to-orange-200 flex items-center justify-center text-orange-700 font-bold text-xs mr-3">
-                            {record.name.charAt(0)}
-                         </div>
-                         <span className="text-sm font-medium text-slate-900 group-hover:text-orange-700 transition-colors">
-                           {record.name}
-                         </span>
-                       </div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-600">
-                       {record.email}
-                       {record.conflict && (
-                         <div className="mt-1 flex items-center text-xs text-red-500">
-                           <AlertTriangle className="w-3 h-3 mr-1" /> Conflict
-                         </div>
-                       )}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-600">
-                       {record.phone}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                       <div className="flex -space-x-2 overflow-hidden">
-                         {record.sources.map((src) => (
-                           <div 
-                             key={`${record.id}-${src.id}`}
-                             className="inline-flex items-center justify-center w-6 h-6 rounded-full ring-2 ring-white bg-slate-200 text-[10px] font-bold text-slate-600"
-                             title={src.display_name || src.name}
-                           >
-                             {(src.display_name || src.name).charAt(0).toUpperCase()}
-                           </div>
-                         ))}
-                         {record.sources.length === 0 && (
-                            <span className="text-xs text-gray-400">N/A</span>
-                         )}
-                       </div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                       <ConfidenceBadge level={record.confidence} />
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-400">
-                       {record.lastUpdated}
-                    </td>
+                    {visibleColumns.includes('name') && (
+                        <td className="px-6 py-4 whitespace-nowrap">
+                        <div className="flex items-center">
+                            <div className="h-8 w-8 rounded bg-linear-to-br from-orange-100 to-orange-200 flex items-center justify-center text-orange-700 font-bold text-xs mr-3">
+                                {record.name.charAt(0)}
+                            </div>
+                            <span className="text-sm font-medium text-slate-900 group-hover:text-orange-700 transition-colors">
+                            {record.name}
+                            </span>
+                        </div>
+                        </td>
+                    )}
+                    {visibleColumns.includes('email') && (
+                        <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-600">
+                        {record.email}
+                        {record.conflict && (
+                            <div className="mt-1 flex items-center text-xs text-red-500">
+                            <AlertTriangle className="w-3 h-3 mr-1" /> Conflict
+                            </div>
+                        )}
+                        </td>
+                    )}
+                    {visibleColumns.includes('phone') && (
+                        <td className="px-6 py-4 whitespace-nowrap text-sm text-slate-600">
+                        {record.phone}
+                        </td>
+                    )}
+                    {visibleColumns.includes('sources') && (
+                        <td className="px-6 py-4 whitespace-nowrap">
+                        <div className="flex -space-x-2 overflow-hidden">
+                            {record.sources.map((src) => (
+                            <div 
+                                key={`${record.id}-${src.id}`}
+                                className="inline-flex items-center justify-center w-6 h-6 rounded-full ring-2 ring-white bg-slate-200 text-[10px] font-bold text-slate-600"
+                                title={src.display_name || src.name}
+                            >
+                                {(src.display_name || src.name).charAt(0).toUpperCase()}
+                            </div>
+                            ))}
+                            {record.sources.length === 0 && (
+                                <span className="text-xs text-gray-400">N/A</span>
+                            )}
+                        </div>
+                        </td>
+                    )}
+                    {visibleColumns.includes('confidence') && (
+                        <td className="px-6 py-4 whitespace-nowrap">
+                        <ConfidenceBadge level={record.confidence} />
+                        </td>
+                    )}
+                    {visibleColumns.includes('lastUpdated') && (
+                        <td className="px-6 py-4 whitespace-nowrap text-xs text-slate-400">
+                        {record.lastUpdated}
+                        </td>
+                    )}
                   </tr>
                 ))
               )}
