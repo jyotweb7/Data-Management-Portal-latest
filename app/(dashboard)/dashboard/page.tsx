@@ -63,13 +63,11 @@ export default function DashboardHome() {
         const { data: sourcesList } = await supabase
              .from('tables_registry')
              .select('id, name, display_name')
-             .order('created_at', { ascending: true })
+             .order('created_at', { ascending: false })
              .limit(3);
 
         if (sessions) {
           const active = sessions.filter(s => s.status === 'PROCESSING' || s.status === 'UPLOADING');
-          // Sum 'processed_rows' only for active, or all? User wants 'Rows Processed' metric.
-          // Usually this means historical total.
           const processed = sessions.reduce((acc, s) => acc + (s.processed_rows || 0), 0);
           
           setStats({
@@ -82,7 +80,6 @@ export default function DashboardHome() {
           setRecentUploads(sessions.slice(0, 6));
         }
 
-        // Mocking health status for now as we don't have a 'health' column, but we list REAL sources.
         if (sourcesList) {
              setSourcesHealth(sourcesList.map(s => ({
                  id: s.id,
@@ -236,7 +233,6 @@ export default function DashboardHome() {
                             {session.file_name}
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">
-                            {/* NEW: Use total_rows if completed/processing to show strict count, or just show total_rows as the target. User asked to "show as the total rows". */}
                             {formatNumber(session.total_rows || 0)}
                         </td>
                         <td className="px-6 py-4 whitespace-nowrap">

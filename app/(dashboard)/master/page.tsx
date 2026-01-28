@@ -10,6 +10,9 @@ import {
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import Pagination from '@/components/Pagination';
+import { FilterBuilder } from '@/components/FilterBuilder';
+import { SqlPreview } from '@/components/SqlPreview';
+import type { FilterGroup, FilterCondition } from '@/components/types';
 
 function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -58,6 +61,29 @@ export default function MasterPage() {
   // Pagination State
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+
+  // Advanced Filtering State
+  const [filters, setFilters] = useState<FilterGroup[]>([{ join: 'AND', filters: [{ field: '', operator: '=', value: '', join: null }] }]);
+  const [sqlPreview, setSqlPreview] = useState('');
+  const [uniqueColumnFilter, setUniqueColumnFilter] = useState<string | null>(null);
+  const [fileFormat, setFileFormat] = useState<'csv' | 'xlsx'>('csv');
+  const [activeTab, setActiveTab] = useState<'filter' | 'preview' | null>(null);
+  
+  // Available columns for the filter builder
+  const filterColumns = ['name', 'email', 'phone', 'confidence', 'isMultiSource'];
+
+  const handleApplyAdvancedFilters = async (
+    appliedFilters: any[], // using any to bypass slight type mismatch if strict
+    whereClause: string | null,
+    uniqueColumn: string | null
+  ) => {
+      console.log("Applying advanced filters:", whereClause);
+      // Here you would typically trigger a fetch with the new where clause
+      // For now, let's just log it as the user asked for a replica of logic
+      
+      // If we wanted to filter client-side based on the "whereClause" string, it would be complex parser.
+      // Assuming this is preparing for a backend feature.
+  };
 
   useEffect(() => {
     async function init() {
@@ -244,7 +270,78 @@ export default function MasterPage() {
           {/* Add more filters as needed */}
         </div>
 
-        <div className="flex items-center space-x-3 w-full sm:w-auto">
+        <div className="flex items-center space-x-2 w-full sm:w-auto relative">
+           <div className="flex items-center bg-white border border-slate-200 rounded-lg p-1 space-x-1">
+             <button 
+               onClick={() => setActiveTab(activeTab === 'filter' ? null : 'filter')}
+               className={cn(
+                 "flex items-center px-3 py-1.5 rounded-md text-sm font-medium transition-all duration-200",
+                 activeTab === 'filter' 
+                   ? "bg-slate-200 text-slate-900 shadow-sm" 
+                   : "text-slate-600 hover:bg-slate-100 placeholder:text-slate-400"
+               )}
+             >
+               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mr-2 w-4 h-4"><line x1="21" x2="14" y1="4" y2="4"/><line x1="10" x2="3" y1="4" y2="4"/><line x1="21" x2="12" y1="12" y2="12"/><line x1="8" x2="3" y1="12" y2="12"/><line x1="21" x2="16" y1="20" y2="20"/><line x1="12" x2="3" y1="20" y2="20"/><line x1="14" x2="14" y1="2" y2="6"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="16" x2="16" y1="18" y2="22"/></svg>
+               Filter
+             </button>
+             <button 
+               onClick={() => setActiveTab(activeTab === 'preview' ? null : 'preview')}
+               className={cn(
+                 "flex items-center px-3 py-1.5 rounded-md text-sm font-medium transition-all duration-200",
+                 activeTab === 'preview' 
+                   ? "bg-slate-200 text-slate-900 shadow-sm" 
+                   : "text-slate-600 hover:bg-slate-100"
+               )}
+             >
+               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mr-2 w-4 h-4"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+               Preview
+             </button>
+           </div>
+
+           {/* View Columns Placeholder */}
+           <button className="flex items-center px-3 py-1.5 border border-slate-200 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50 transition-colors bg-white">
+              <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="mr-2 w-4 h-4"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><line x1="9" x2="9" y1="3" y2="21"/></svg>
+              View Columns
+           </button>
+
+           {/* Popup Card */}
+           {activeTab && (
+             <div className="absolute top-full left-0 mt-2 z-50 w-[600px] bg-white border border-slate-200 rounded-xl shadow-lg animate-in fade-in zoom-in-95 duration-200 p-4">
+               {activeTab === 'filter' && (
+                  <FilterBuilder 
+                    tableName="master_records"
+                    columns={filterColumns}
+                    filters={filters}
+                    setFilters={setFilters}
+                    sqlPreview={sqlPreview}
+                    setSqlPreview={setSqlPreview}
+                    onClear={(uniqueCol) => setUniqueColumnFilter(uniqueCol)}
+                    onApply={handleApplyAdvancedFilters}
+                    uniqueColumnFilter={uniqueColumnFilter}
+                    setUniqueColumnFilter={setUniqueColumnFilter}
+                  />
+               )}
+               {activeTab === 'preview' && (
+                  <SqlPreview 
+                    tableName="master_records"
+                    selectedColumns={filterColumns}
+                    filters={filters.flatMap(g => g.filters)}
+                    sqlPreview={sqlPreview}
+                    setSqlPreview={setSqlPreview}
+                    isManualEdit={false}
+                    fileFormat={fileFormat}
+                    setFileFormat={setFileFormat}
+                    onApply={async (f: FilterCondition[], w: string | null, u: string | null) => {
+                        await handleApplyAdvancedFilters(f, w, u);
+                    }}
+                    uniqueColumnFilter={uniqueColumnFilter}
+                  />
+               )}
+             </div>
+           )}
+        </div>
+        
+        {/* <div className="flex items-center space-x-3 w-full sm:w-auto">
            <button className="flex items-center justify-center px-4 py-2 border border-slate-200 rounded-lg text-slate-600 hover:bg-slate-50 text-sm font-medium transition-colors w-full sm:w-auto">
             <Plus className="w-4 h-4 mr-2" />
             Add Filter
@@ -253,8 +350,11 @@ export default function MasterPage() {
             <Download className="w-4 h-4 mr-2" />
             Export
           </button>
-        </div>
+        </div> */}
       </div>
+
+      {/* Advanced Filter Section */}
+
 
       {/* Table Card */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
