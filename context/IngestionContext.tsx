@@ -96,7 +96,8 @@ export function IngestionProvider({ children }: { children: React.ReactNode }) {
                         fileName: file.name, 
                         totalRows: count,
                         actionType: uploadType,
-                        userEmail: user.email
+                        userEmail: user.email,
+                        userId: user.id
                     }),
                 });
                 

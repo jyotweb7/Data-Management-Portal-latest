@@ -2,7 +2,7 @@ import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 
 export async function POST(request: Request) {
-  const { tableId, fileName, totalRows, actionType, userEmail } = await request.json();
+  const { tableId, fileName, totalRows, actionType, userEmail, userId } = await request.json();
 
   // Admin Client
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -37,8 +37,33 @@ export async function POST(request: Request) {
   });
 
   if (permError || !hasPermission) {
-      console.warn(`[RBAC] Upload denied for ${userEmail} on table ${tableId}`);
-      return NextResponse.json({ error: 'Permission denied: You do not have upload access to this table.' }, { status: 403 });
+      // Check if user is owner (Creator of new table)
+      let isOwner = false;
+      if (userId) {
+          const { data: table } = await supabase.from('tables_registry').select('created_by').eq('id', tableId).single();
+          if (table && table.created_by === userId) {
+              isOwner = true;
+          }
+      }
+
+      if (isOwner && userId) {
+           // Auto-grant permissions to creator
+           const { error: grantError } = await supabase.from('user_permissions').insert({
+               user_id: userId,
+               table_id: tableId,
+               can_view: true, 
+               can_upload: true, 
+               can_delete: true, 
+               can_download: true
+           });
+           if (grantError) {
+               console.error("Failed to grant owner permissions", grantError);
+               return NextResponse.json({ error: 'Failed to set owner permissions.' }, { status: 500 });
+           }
+      } else {
+         console.warn(`[RBAC] Upload denied for ${userEmail} on table ${tableId}`);
+         return NextResponse.json({ error: 'Permission denied: You do not have upload access to this table.' }, { status: 403 });
+      }
   }
 
   const { data, error } = await supabase
